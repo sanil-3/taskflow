@@ -8,7 +8,10 @@ import { z } from "zod";
 import client from "prom-client";
 import { store } from "./store.js";
 
-const SECRET = process.env.JWT_SECRET || "dev-only-secret";
+const SECRET =
+  process.env.JWT_SECRET ||
+  (process.env.NODE_ENV === "production" ? null : "dev-only-secret");
+if (!SECRET) throw new Error("JWT_SECRET must be set in production");
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 client.collectDefaultMetrics();
