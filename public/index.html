@@ -1,0 +1,149 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TaskFlow</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#0f172a; color:#e2e8f0; max-width:760px; margin:30px auto; padding:0 16px; }
+  input, select, button { padding:8px; margin:4px 4px 4px 0; border-radius:6px; border:1px solid #334155; background:#1e293b; color:#e2e8f0; }
+  button { background:#2563eb; border:none; cursor:pointer; }
+  .card { background:#1e293b; padding:12px; border-radius:8px; margin:8px 0; display:flex; justify-content:space-between; align-items:center; }
+  .stats { display:flex; gap:10px; }
+  .stat { background:#1e293b; padding:12px; border-radius:8px; flex:1; text-align:center; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:10px; background:#334155; margin-left:6px; }
+  #msg { color:#f87171; }
+</style>
+</head>
+<body>
+<h1>TaskFlow</h1>
+
+<section id="auth">
+  <input id="name" placeholder="Name (register only)">
+  <input id="email" placeholder="Email">
+  <input id="password" type="password" placeholder="Password (min 8)">
+  <div>
+    <button onclick="doAuth('login')">Login</button>
+    <button onclick="doAuth('register')">Register</button>
+  </div>
+  <p id="msg"></p>
+</section>
+
+<section id="app" hidden>
+  <div class="stats">
+    <div class="stat">Total<br><b id="s_total">0</b></div>
+    <div class="stat">To do<br><b id="s_todo">0</b></div>
+    <div class="stat">In progress<br><b id="s_in_progress">0</b></div>
+    <div class="stat">Done<br><b id="s_done">0</b></div>
+  </div>
+  <h3>New task</h3>
+  <input id="title" placeholder="Title">
+  <select id="priority">
+    <option>low</option>
+    <option selected>medium</option>
+    <option>high</option>
+  </select>
+  <button onclick="addTask()">Add</button>
+  <button onclick="logout()" style="background:#475569">Logout</button>
+  <div id="list"></div>
+</section>
+
+<script>
+let token = localStorage.getItem("token");
+const $ = (id) => document.getElementById(id);
+
+async function api(path, method = "GET", body) {
+  const r = await fetch("/api" + path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = r.status === 204 ? null : await r.json();
+  if (!r.ok) throw new Error(data?.error || "Request failed");
+  return data;
+}
+
+async function doAuth(kind) {
+  try {
+    const body = { email: $("email").value, password: $("password").value };
+    if (kind === "register") body.name = $("name").value;
+    const d = await api("/auth/" + kind, "POST", body);
+    token = d.token;
+    localStorage.setItem("token", token);
+    load();
+  } catch (e) {
+    $("msg").textContent = e.message;
+  }
+}
+
+function logout() {
+  localStorage.removeItem("token");
+  token = null;
+  location.reload();
+}
+
+async function addTask() {
+  if (!$("title").value) return;
+  await api("/tasks", "POST", { title: $("title").value, priority: $("priority").value });
+  $("title").value = "";
+  load();
+}
+
+async function setStatus(id, status) {
+  await api("/tasks/" + id, "PATCH", { status });
+  load();
+}
+
+async function removeTask(id) {
+  await api("/tasks/" + id, "DELETE");
+  load();
+}
+
+async function load() {
+  if (!token) return;
+  try {
+    const [tasks, stats] = await Promise.all([api("/tasks"), api("/stats")]);
+    $("auth").hidden = true;
+    $("app").hidden = false;
+    for (const k of ["total", "todo", "in_progress", "done"]) {
+      $("s_" + k).textContent = stats[k];
+    }
+    $("list").replaceChildren(
+      ...tasks.map((t) => {
+        const row = document.createElement("div");
+        row.className = "card";
+        const left = document.createElement("div");
+        left.textContent = t.title;
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = t.priority;
+        left.append(badge);
+        const right = document.createElement("div");
+        const sel = document.createElement("select");
+        for (const s of ["todo", "in_progress", "done"]) {
+          const o = document.createElement("option");
+          o.value = s;
+          o.textContent = s;
+          o.selected = s === t.status;
+          sel.append(o);
+        }
+        sel.onchange = () => setStatus(t.id, sel.value);
+        const del = document.createElement("button");
+        del.textContent = "Delete";
+        del.onclick = () => removeTask(t.id);
+        right.append(sel, del);
+        row.append(left, right);
+        return row;
+      })
+    );
+  } catch {
+    logout();
+  }
+}
+load();
+</script>
+</body>
+</html>
